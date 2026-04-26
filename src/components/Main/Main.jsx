@@ -1,10 +1,12 @@
-import React, { useContext } from "react";
+import React, { Suspense, lazy, useContext } from "react";
 import "./Main.css";
 import { assets } from "../../assets/assets";
 import { Context } from "../../context/Context";
-import MarkdownRenderer from "../MarkdownRenderer/MarkdownRenderer";
 import { Virtuoso } from "react-virtuoso";
 import useChatScroll from "../../hooks/useChatScroll";
+
+// 重型 Markdown 解析组件改为按需加载，避免阻塞首屏执行
+const MarkdownRenderer = lazy(() => import("../MarkdownRenderer/MarkdownRenderer"));
 
 const Main = () => {
   const {
@@ -30,6 +32,32 @@ const Main = () => {
     const value = e.target.value;
     setInput(value);
     updateSessionMessages(messages, { input: value });
+  };
+
+  const renderMessageBody = (message) => {
+    if (message.status === "generating" && !message.content) {
+      return (
+        <div className="loader">
+          <hr />
+          <hr />
+          <hr />
+        </div>
+      );
+    }
+
+    if (message.role === "assistant" && message.status === "generating") {
+      // 生成中优先展示纯文本，减少每个 chunk 的 markdown 解析开销
+      return <p className="streaming-text">{message.content}</p>;
+    }
+
+    return (
+      <div className="markdown-content">
+        {/* 懒加载未完成时，使用纯文本兜底，避免消息区域空白 */}
+        <Suspense fallback={<p className="streaming-text">{message.content}</p>}>
+          <MarkdownRenderer content={message.content} />
+        </Suspense>
+      </div>
+    );
   };
 
   return (
@@ -90,17 +118,7 @@ const Main = () => {
                         className="message-avatar"
                       />
                       <div className="message-content">
-                        {message.status === 'generating' && !message.content ? (
-                          <div className="loader">
-                            <hr />
-                            <hr />
-                            <hr />
-                          </div>
-                        ) : (
-                          <div className="markdown-content">
-                            <MarkdownRenderer content={message.content} />
-                          </div>
-                        )}
+                        {renderMessageBody(message)}
                         {message.status === 'aborted' && (
                           <span className="message-status">已中断</span>
                         )}

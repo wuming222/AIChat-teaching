@@ -209,6 +209,12 @@
     line-height: 1.6;
 }
 
+.message-content .streaming-text {
+    margin: 0;
+    white-space: pre-wrap;
+    line-height: 1.6;
+}
+
 .message-content .markdown-content h1,
 .message-content .markdown-content h2,
 .message-content .markdown-content h3,
