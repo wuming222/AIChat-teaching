@@ -12,12 +12,14 @@ class StreamParser {
     this.currentOnChunk = null;
   }
 
-  async fetchStream(messages, onChunk, onError, onComplete) {
+  async fetchStream(messages, onChunk, onError, onComplete, onMetrics) {
     this.abortController = new AbortController();
     this.sseBuffer = '';  // 保存尚未解析完的 SSE 文本（可能是半行）
     this.renderBuffer = ''; // 保存待渲染文本，用于做平滑“打字机”输出
     this.isFlushing = false; // 是否正在刷新渲染缓冲区
     this.currentOnChunk = onChunk; // 当前的 chunk 回调函数
+    const requestStartAt = performance.now();
+    let firstTokenReported = false;
     
     try {
       const response = await fetch('http://localhost:3001/api/chat', {
@@ -80,6 +82,17 @@ class StreamParser {
                 const content = delta?.content || '';
                 
                 if (content) {
+                  if (!firstTokenReported) {
+                    firstTokenReported = true;
+                    const ttftMs = Math.round(performance.now() - requestStartAt);
+                    if (onMetrics) {
+                      onMetrics({
+                        metric: 'ttft_client_ms',
+                        ttftMs,
+                        timestamp: Date.now()
+                      });
+                    }
+                  }
                   // 收到增量文本，进入渲染缓冲区
                   this.addToRenderBuffer(content);
                 }

@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import streamParser from "../services/streamParser";
+import useStreamPerfMetrics from "./useStreamPerfMetrics";
 
 const useChatFlow = ({
   messages,
@@ -13,6 +14,9 @@ const useChatFlow = ({
   setResultData,
   updateSessionMessages,
 }) => {
+  const { startCLSCollection, stopCLSCollection, reportTTFT } =
+    useStreamPerfMetrics();
+
   const onSent = useCallback(
     async (prompt) => {
       if (isGenerating) return;
@@ -38,6 +42,10 @@ const useChatFlow = ({
       setShowResult(true);
       setIsGenerating(true);
       setRecentPrompt(messageText);
+      const metricContext = {
+        promptLength: messageText.length,
+      };
+      startCLSCollection(metricContext);
 
       const aiMessage = {
         id: Date.now() + 1,
@@ -82,6 +90,7 @@ const useChatFlow = ({
             setMessages(errorMessages);
             updateSessionMessages(errorMessages, { isGenerating: false });
             setIsGenerating(false);
+            stopCLSCollection("failed");
           },
           () => {
             const completedMessages = messagesWithAI.map((msg) =>
@@ -96,8 +105,13 @@ const useChatFlow = ({
             });
             setIsGenerating(false);
             setResultData(fullContent);
+            stopCLSCollection("completed");
+          },
+          (metrics) => {
+            reportTTFT(metrics, metricContext);
           }
         );
+        stopCLSCollection("stream_closed");
       } catch (error) {
         console.error("Error:", error);
         const errorMessages = messagesWithAI.map((msg) =>
@@ -108,6 +122,7 @@ const useChatFlow = ({
         setMessages(errorMessages);
         updateSessionMessages(errorMessages, { isGenerating: false });
         setIsGenerating(false);
+        stopCLSCollection("exception", { errorName: error.name });
       }
     },
     [
@@ -120,19 +135,28 @@ const useChatFlow = ({
       setRecentPrompt,
       setResultData,
       setShowResult,
+      startCLSCollection,
+      stopCLSCollection,
       updateSessionMessages,
     ]
   );
 
   const abortGeneration = useCallback(() => {
     streamParser.abort();
+    stopCLSCollection("aborted");
     setIsGenerating(false);
     const updatedMessages = messages.map((msg) =>
       msg.status === "generating" ? { ...msg, status: "aborted" } : msg
     );
     setMessages(updatedMessages);
     updateSessionMessages(updatedMessages, { isGenerating: false });
-  }, [messages, setIsGenerating, setMessages, updateSessionMessages]);
+  }, [
+    messages,
+    setIsGenerating,
+    setMessages,
+    stopCLSCollection,
+    updateSessionMessages,
+  ]);
 
   return {
     onSent,
